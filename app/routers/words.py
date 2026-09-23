@@ -1,19 +1,24 @@
 """Word CRUD API endpoints."""
 import csv
 import io
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
 from app.models.word import Word
 from app.schemas.word import WordCreate, WordOut, WordUpdate
-from app.services.romaji import romaji_to_hiragana
+from app.services.romaji import detect_kana_script, katakana_to_hiragana, romaji_to_hiragana
 from app.services.tts import synthesize_japanese
 from app.services.word_service import WordService
 
 router = APIRouter(prefix="/api/words", tags=["words"])
+
+# Japanese kana ranges (hiragana, katakana, and the chōon mark)
+_KANA_RE = re.compile(r"^[\u3041-\u309F\u30A1-\u30FA]+$")
 
 
 @router.post("/", response_model=WordOut, status_code=201)
@@ -29,11 +34,13 @@ def list_words(
     category: list[str] = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    """List all words with optional pagination and category filter."""
-    # For simplicity, if multiple categories are provided, use the first one for listing
-    # (advanced filtering can be added later if needed)
-    cat = category[0] if category else None
-    return WordService.get_all(db, skip=skip, limit=limit, category=cat)
+    """List all words with optional pagination and category filter.
+
+    Multiple `category` params use OR logic (words in any selected category),
+    consistent with `/random`.
+    """
+    categories = [c for c in (category or []) if c and c.strip()]
+    return WordService.get_all(db, skip=skip, limit=limit, categories=categories or None)
 
 
 @router.get("/random", response_model=WordOut)
@@ -65,25 +72,48 @@ def delete_word(word_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/hiragana/tts")
-def tts_hiragana(kana: str = Query(..., min_length=1, max_length=4)):
-    """Generate Japanese TTS audio for a hiragana syllable."""
+async def tts_hiragana(kana: str = Query(..., min_length=1, max_length=4)):
+    """Generate Japanese TTS audio for a kana syllable or short word."""
     kana = kana.strip()
     if not kana:
         raise HTTPException(status_code=400, detail="Sílaba inválida.")
+    if not _KANA_RE.fullmatch(kana):
+        raise HTTPException(status_code=400, detail="El texto debe ser kana (hiragana o katakana).")
 
-    audio = synthesize_japanese(kana)
-    return StreamingResponse(io.BytesIO(audio), media_type="audio/mpeg")
+    try:
+        audio = await run_in_threadpool(synthesize_japanese, kana)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Audio no disponible ahora mismo. Prueba de nuevo.")
+
+    return StreamingResponse(
+        io.BytesIO(audio),
+        media_type="audio/mpeg",
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
 
 
 @router.get("/{word_id}/tts")
-def tts_word(word_id: int, db: Session = Depends(get_db)):
+async def tts_word(word_id: int, db: Session = Depends(get_db)):
     """Generate Japanese TTS audio for a word."""
     word = db.query(Word).filter(Word.id == word_id).first()
     if word is None:
         raise HTTPException(status_code=404, detail="Palabra no encontrada.")
 
-    audio = synthesize_japanese(word.hiragana)
-    return StreamingResponse(io.BytesIO(audio), media_type="audio/mpeg")
+    # TTS engines read hiragana more reliably than katakana
+    kana = word.hiragana
+    if detect_kana_script(kana) == "katakana":
+        kana = katakana_to_hiragana(kana)
+
+    try:
+        audio = await run_in_threadpool(synthesize_japanese, kana)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Audio no disponible ahora mismo. Prueba de nuevo.")
+
+    return StreamingResponse(
+        io.BytesIO(audio),
+        media_type="audio/mpeg",
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
 
 
 @router.get("/export", response_class=StreamingResponse)

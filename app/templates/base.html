@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Mochi — Aprende japonés con flashcards interactivas. Practica hiragana escribiendo en romaji.">
-    <title>Mochi</title>
+    <title>{% block title %}Mochi{% endblock %}</title>
     <link rel="icon" type="image/x-icon" href="/static/mochi.ico">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,7 +19,8 @@
     {% block head %}{% endblock %}
 </head>
 <body>
-    <nav class="navbar">
+    <a href="#main-content" class="skip-link">Saltar al contenido</a>
+    <nav class="navbar" aria-label="Navegación principal">
         <div class="nav-container">
             <a href="/" class="nav-logo">
                 <img src="/static/mochi.png" alt="Mochi" class="logo-icon">
@@ -32,14 +33,14 @@
                 <a href="/katakana" class="nav-link {% block nav_katakana %}{% endblock %}">Katakana</a>
                 <a href="/add" class="nav-link {% block nav_add %}{% endblock %}">Añadir</a>
                 <span class="nav-separator"></span>
-                <button id="theme-toggle" class="nav-theme-toggle" title="Cambiar tema">
+                <button id="theme-toggle" class="nav-theme-toggle" title="Cambiar tema" aria-label="Cambiar tema" aria-pressed="false">
                     <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
                     <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
                 </button>
-                <button id="mode-toggle" class="nav-mode-toggle" title="Cambiar dirección de práctica">
+                <button id="mode-toggle" class="nav-mode-toggle" title="Cambiar dirección de práctica" aria-label="Cambiar dirección de práctica">
                     <span class="mode-text">あ → ES</span>
                 </button>
-                <button id="hiragana-help-btn" class="nav-help-btn" title="Tabla kana">
+                <button id="hiragana-help-btn" class="nav-help-btn" title="Tabla kana" aria-label="Abrir tabla de kana" aria-haspopup="dialog">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 1 1 5.82 1c0 2-3 2-3 4"></path><line x1="12" y1="17" x2="12" y2="17"></line></svg>
                 </button>
                 {% block nav_filters %}{% endblock %}
@@ -48,7 +49,7 @@
 
             <!-- Mobile: right-side actions (always visible) -->
             <div class="nav-mobile-actions">
-                <button id="mobile-hiragana-help-btn" class="nav-help-btn" title="Tabla kana" aria-label="Tabla kana">
+                <button id="mobile-hiragana-help-btn" class="nav-help-btn" title="Tabla kana" aria-label="Abrir tabla de kana" aria-haspopup="dialog">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.09 9a3 3 0 1 1 5.82 1c0 2-3 2-3 4"></path><line x1="12" y1="17" x2="12" y2="17"></line></svg>
                 </button>
                 <button id="hamburger-btn" class="hamburger-btn" aria-label="Abrir menú" aria-expanded="false">
@@ -103,7 +104,7 @@
         </div>
     </nav>
 
-    <main class="main-content">
+    <main class="main-content" id="main-content">
         {% block content %}{% endblock %}
     </main>
 
@@ -111,7 +112,7 @@
     {% block scripts %}{% endblock %}
     
     <!-- Hiragana Help Modal -->
-    <div id="hiragana-modal" class="hiragana-modal">
+    <div id="hiragana-modal" class="hiragana-modal" role="dialog" aria-modal="true" aria-labelledby="kana-help-title">
         <div class="hiragana-chart">
             <div class="modal-header">
                 <h2 id="kana-help-title">Hiragana</h2>
@@ -327,6 +328,9 @@
                 document.documentElement.removeAttribute('data-theme');
             }
             localStorage.setItem('mochi-theme', theme);
+            // ARIA state for screen readers
+            const themeBtn = document.getElementById('theme-toggle');
+            if (themeBtn) themeBtn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
             // Update mobile theme label
             const mobileLabel = document.querySelector('.mobile-theme-label');
             if (mobileLabel) mobileLabel.textContent = theme === 'dark' ? 'Tema claro' : 'Tema oscuro';
@@ -464,10 +468,33 @@
             initializeHiraganaTtsButtons();
         }
 
+        // ---- Kana help modal ----
+        let lastFocusedElement = null;
+
         function openKanaHelpModal() {
+            openKanaHelpModalImpl();
+        }
+
+        function openKanaHelpModalImpl() {
+            lastFocusedElement = document.activeElement;
             hiraganaModal.style.display = 'flex';
             setKanaHelpScript(kanaHelpScript);
+            if (hiraganaModalClose) hiraganaModalClose.focus();
         }
+
+        function closeKanaHelpModal() {
+            hiraganaModal.style.display = 'none';
+            if (lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
+                lastFocusedElement.focus();
+            }
+        }
+
+        // Close kana modal on Escape
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && hiraganaModal.style.display === 'flex') {
+                closeKanaHelpModal();
+            }
+        });
 
         function createHiraganaTtsButton(kana) {
             const btn = document.createElement('button');
@@ -479,12 +506,45 @@
             return btn;
         }
 
+        let hiraganaAudioCache = new Map();
+
         async function playHiraganaTts(kana) {
+            const url = `/api/words/hiragana/tts?kana=${encodeURIComponent(kana)}`;
+
+            // 1) Previously downloaded audio
+            if (hiraganaAudioCache.has(url)) {
+                try {
+                    const audio = hiraganaAudioCache.get(url);
+                    audio.currentTime = 0;
+                    await audio.play();
+                    return;
+                } catch { /* fall through */ }
+            }
+
+            // 2) Server audio (gTTS)
             try {
-                const audio = new Audio(`/api/words/hiragana/tts?kana=${encodeURIComponent(kana)}`);
-                await audio.play();
-            } catch (err) {
-                console.error('Error reproduciendo TTS:', err);
+                const res = await fetch(url);
+                if (res.ok && (res.headers.get('content-type') || '').includes('audio')) {
+                    const blob = await res.blob();
+                    const audio = new Audio(URL.createObjectURL(blob));
+                    hiraganaAudioCache.set(url, audio);
+                    if (hiraganaAudioCache.size > 32) {
+                        const oldest = hiraganaAudioCache.keys().next().value;
+                        hiraganaAudioCache.delete(oldest);
+                    }
+                    await audio.play();
+                    return;
+                }
+            } catch { /* offline → browser fallback */ }
+
+            // 3) Browser fallback
+            if (typeof speechSynthesis !== 'undefined') {
+                if (window.speechSynthesis.speaking) window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(kana);
+                utterance.lang = 'ja-JP';
+                utterance.rate = 0.9;
+                window.speechSynthesis.speak(utterance);
+                return;
             }
         }
 
@@ -530,15 +590,15 @@
         });
 
         hiraganaModalClose.addEventListener('click', () => {
-            hiraganaModal.style.display = 'none';
+            closeKanaHelpModal();
         });
 
         hiraganaModal.addEventListener('click', (e) => {
             if (e.target === hiraganaModal) {
-                hiraganaModal.style.display = 'none';
+                closeKanaHelpModal();
             }
         });
     </script>
-    <div class="app-version">Mochi v0.4</div>
+    <div class="app-version">Mochi v{{ app_version or "0.5" }}</div>
 </body>
 </html>

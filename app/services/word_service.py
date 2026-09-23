@@ -35,13 +35,15 @@ class WordService:
         return word
 
     @staticmethod
-    def get_all(db: Session, skip: int = 0, limit: int = 100, category: str | None = None) -> list[Word]:
-        """Return all words with optional pagination and category filter."""
+    def get_all(db: Session, skip: int = 0, limit: int = 100, categories: list[str] | None = None) -> list[Word]:
+        """Return all words with optional pagination and category filter.
+
+        Multiple categories use OR logic (word belongs to at least one).
+        """
         query = db.query(Word).options(selectinload(Word.categories))
-        if category:
-            normalized = category.strip().lower()
-            if normalized:
-                query = query.filter(Word.categories.any(name=normalized))
+        normalized = [c.strip().lower() for c in (categories or []) if c and c.strip()]
+        if normalized:
+            query = query.filter(Word.categories.any(Category.name.in_(normalized)))
         return query.offset(skip).limit(limit).all()
 
     @staticmethod
@@ -70,6 +72,7 @@ class WordService:
 
         if "romaji" in update_data:
             word.romaji = update_data["romaji"].strip().lower()
+            # Keep the stored kana script unless an explicit script is provided
             script = update_data.get("script") or detect_kana_script(word.hiragana)
             word.hiragana = romaji_to_katakana(word.romaji) if script == "katakana" else romaji_to_hiragana(word.romaji)
 

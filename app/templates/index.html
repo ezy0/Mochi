@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}Inicio{% endblock %}
+{% block title %}Práctica de Hiragana{% endblock %}
 {% block nav_home %}active{% endblock %}
 {% block nav_home_mobile %}active{% endblock %}
 
 {% block content %}
 <section class="page-section">
     <div class="container container-sm">
+
+        <h1 class="sr-only">{% block page_heading %}Práctica de Hiragana{% endblock %}</h1>
 
         {% if word_count == 0 %}
         <div class="empty-state">
@@ -21,7 +23,7 @@
         <div class="flashcard-container">
             <div class="flashcard" id="flashcard">
                 <div class="flashcard-front">
-                    <span class="flashcard-hiragana" id="question-hiragana">—</span>
+                    <span class="flashcard-hiragana" id="question-hiragana" aria-live="polite">—</span>
                 </div>
                 <button class="tts-btn" id="tts-btn" aria-label="Escuchar pronunciación" type="button">
                     <svg class="tts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -35,10 +37,11 @@
 
         <!-- Answer input -->
         <div class="answer-section" id="answer-section">
+            <label for="answer-input" class="sr-only">Escribe la respuesta en romaji</label>
             <div class="input-group">
                 <input type="text" id="answer-input" class="form-input answer-input" placeholder="Escribe en romaji..."
-                    autocomplete="off" autofocus>
-                <div class="hiragana-live" id="answer-hiragana"></div>
+                    autocomplete="off" autofocus aria-describedby="answer-hiragana">
+                <div class="hiragana-live" id="answer-hiragana" aria-hidden="true"></div>
             </div>
             <button class="btn btn-primary btn-block" id="check-btn">
                 Comprobar
@@ -46,30 +49,31 @@
         </div>
 
         <!-- Inline feedback (appears briefly, then auto-advances) -->
-        <div class="feedback-inline" id="feedback-inline" hidden>
-            <span class="feedback-inline-icon" id="fb-icon"></span>
+        <div class="feedback-inline" id="feedback-inline" role="status" hidden>
+            <span class="feedback-inline-icon" id="fb-icon" aria-hidden="true"></span>
             <span class="feedback-inline-text" id="fb-text"></span>
             <button class="btn btn-secondary btn-sm" id="next-btn">Siguiente →</button>
         </div>
 
         <!-- Score bar -->
-        <div class="score-bar">
-            <div class="score-item score-correct">
-                <span class="score-icon">✓</span>
+        <div class="score-bar" role="group" aria-label="Estadísticas de la sesión">
+            <div class="score-item score-correct" aria-label="Aciertos">
+                <span class="score-icon" aria-hidden="true">✓</span>
                 <span id="correct-count">0</span>
             </div>
-            <div class="score-item score-incorrect">
-                <span class="score-icon">✗</span>
+            <div class="score-item score-incorrect" aria-label="Errores">
+                <span class="score-icon" aria-hidden="true">✗</span>
                 <span id="incorrect-count">0</span>
             </div>
-            <div class="score-item score-streak">
-                <span class="score-icon">🔥</span>
+            <div class="score-item score-streak" aria-label="Racha actual">
+                <span class="score-icon" aria-hidden="true">🔥</span>
                 <span id="streak-count">0</span>
             </div>
         </div>
 
         <!-- History -->
         <div class="history-section" id="history-section">
+            <h2 class="sr-only">Historial de la sesión</h2>
             <div class="history-list" id="history-list">
             </div>
         </div>

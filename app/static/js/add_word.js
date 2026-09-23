@@ -23,7 +23,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const listCategorySearchInput = document.getElementById("list-category-search");
     const listCategoryFilterList = document.getElementById("list-category-filter-list");
     const listCategoryClearBtn = document.getElementById("list-category-clear-btn");
-    
+
     const mobileExportBtn  = document.getElementById("mobile-export-csv-btn");
     const mobileImportBtn  = document.getElementById("mobile-import-csv-btn");
     if (mobileExportBtn && exportBtn) {
@@ -42,7 +42,9 @@ document.addEventListener("DOMContentLoaded", () => {
     let showAllWords = false;
     let allCategories = [];
     let selectedFilterCategories = new Set();
+    let lastFocusedElement = null;
 
+    // --- Kana script helpers -------------------------------------------------
     function getListKanaScript() {
         const script = localStorage.getItem("mochi-list-kana-script");
         return script === "katakana" ? "katakana" : "hiragana";
@@ -52,6 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!listScriptToggleBtn) return;
         const script = getListKanaScript();
         listScriptToggleBtn.textContent = script === "katakana" ? "Katakana" : "Hiragana";
+        listScriptToggleBtn.setAttribute("aria-pressed", script === "katakana" ? "true" : "false");
     }
 
     function toggleListKanaScript() {
@@ -73,8 +76,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function renderKanaScriptSelector() {
         const script = getKanaScript();
-        if (scriptHiraganaBtn) scriptHiraganaBtn.classList.toggle("active", script === "hiragana");
-        if (scriptKatakanaBtn) scriptKatakanaBtn.classList.toggle("active", script === "katakana");
+        if (scriptHiraganaBtn) {
+            scriptHiraganaBtn.classList.toggle("active", script === "hiragana");
+            scriptHiraganaBtn.setAttribute("aria-pressed", script === "hiragana" ? "true" : "false");
+        }
+        if (scriptKatakanaBtn) {
+            scriptKatakanaBtn.classList.toggle("active", script === "katakana");
+            scriptKatakanaBtn.setAttribute("aria-pressed", script === "katakana" ? "true" : "false");
+        }
         if (previewLabel) previewLabel.textContent = script === "katakana" ? "Katakana:" : "Hiragana:";
     }
 
@@ -89,7 +98,7 @@ document.addEventListener("DOMContentLoaded", () => {
         refreshWordList();
     }
 
-    // --- Real-time hiragana preview ---
+    // --- Real-time kana preview ---
     romajiInput.addEventListener("input", () => {
         const value = romajiInput.value.trim();
         previewText.textContent = value
@@ -182,22 +191,23 @@ document.addEventListener("DOMContentLoaded", () => {
         return Array.from(checked).map((cb) => cb.value);
     }
 
-    // --- Confirmation Modal Logic ---
+    // --- Confirmation Modal (generic) ----------------------------------------
     const confirmModal = document.getElementById("confirm-modal");
+    const confirmTitle = document.getElementById("confirm-title");
     const confirmMsg   = document.getElementById("confirm-msg");
     const confirmOk    = document.getElementById("confirm-ok");
     const confirmCancel = document.getElementById("confirm-cancel");
 
-    let pendingWordData = null;
-
-    function showConfirm(msg, onOk) {
+    function showConfirm(title, msg, okLabel, onOk) {
+        lastFocusedElement = document.activeElement;
+        if (confirmTitle) confirmTitle.textContent = title;
         confirmMsg.textContent = msg;
+        if (okLabel) confirmOk.textContent = okLabel;
         confirmModal.classList.add("show");
-        
+        confirmOk.focus();
+
         const handleCancel = () => {
-            confirmModal.classList.remove("show");
-            confirmOk.onclick = null;
-            confirmCancel.onclick = null;
+            hideConfirm();
         };
 
         confirmCancel.onclick = handleCancel;
@@ -205,13 +215,33 @@ document.addEventListener("DOMContentLoaded", () => {
             onOk();
             handleCancel();
         };
+        confirmModal.onclick = (e) => {
+            if (e.target === confirmModal) handleCancel();
+        };
+        confirmModal.onkeydown = (e) => {
+            if (e.key === "Escape") {
+                e.stopPropagation();
+                handleCancel();
+            }
+        };
+    }
+
+    function hideConfirm() {
+        confirmModal.classList.remove("show");
+        confirmOk.onclick = null;
+        confirmCancel.onclick = null;
+        confirmModal.onclick = null;
+        confirmModal.onkeydown = null;
+        if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
+            lastFocusedElement.focus();
+        }
     }
 
     // --- Form submission (Create) ---
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
 
-        const romaji      = document.getElementById("romaji").value.trim();
+        const romaji      = romajiInput.value.trim();
         const translation = document.getElementById("translation").value.trim();
         const note        = document.getElementById("note").value.trim() || null;
         const categories  = getSelectedCategories(categorySelector);
@@ -234,7 +264,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 });
 
                 if (!response.ok) {
-                    const err = await response.json();
+                    const err = await response.json().catch(() => ({}));
                     throw new Error(err.detail || "Error al guardar");
                 }
 
@@ -243,7 +273,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 form.reset();
                 previewText.textContent = "—";
                 renderCategorySelector(categorySelector);
-                
+
                 allWords.push(word);
                 addWordToList(word);
             } catch (err) {
@@ -255,7 +285,12 @@ document.addEventListener("DOMContentLoaded", () => {
         };
 
         if (exists) {
-            showConfirm(`La palabra 「${kanaCheck}」ya existe en tu colección. ¿Quieres añadirla de nuevo?`, performSave);
+            showConfirm(
+                "Palabra repetida",
+                `La palabra 「${kanaCheck}」ya existe en tu colección. ¿Quieres añadirla de nuevo?`,
+                "Añadir",
+                performSave
+            );
         } else {
             performSave();
         }
@@ -270,16 +305,43 @@ document.addEventListener("DOMContentLoaded", () => {
         listScriptToggleBtn.addEventListener("click", toggleListKanaScript);
     }
 
-    if (listCategoryFilterToggle && listCategoryFilterDropdown) {
-        listCategoryFilterToggle.addEventListener("click", (e) => {
+    // --- Dropdowns -------------------------------------------------------------
+    function wireDropdown(toggle, dropdown) {
+        if (!toggle || !dropdown) return;
+        toggle.addEventListener("click", (e) => {
             e.stopPropagation();
-            listCategoryFilterDropdown.classList.toggle("is-open");
-            listCategoryFilterDropdown.setAttribute(
-                "aria-hidden",
-                listCategoryFilterDropdown.classList.contains("is-open") ? "false" : "true"
-            );
+            const isOpen = dropdown.classList.contains("is-open");
+            document.querySelectorAll(".settings-dropdown.is-open").forEach((d) => {
+                if (d !== dropdown) {
+                    d.classList.remove("is-open");
+                    d.setAttribute("aria-hidden", "true");
+                }
+            });
+            dropdown.classList.toggle("is-open", !isOpen);
+            dropdown.setAttribute("aria-hidden", isOpen ? "true" : "false");
+            toggle.setAttribute("aria-expanded", isOpen ? "false" : "true");
+        });
+
+        document.addEventListener("click", (e) => {
+            if (!dropdown.classList.contains("is-open")) return;
+            if (dropdown.contains(e.target) || toggle.contains(e.target)) return;
+            dropdown.classList.remove("is-open");
+            dropdown.setAttribute("aria-hidden", "true");
+            toggle.setAttribute("aria-expanded", "false");
+        });
+
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && dropdown.classList.contains("is-open")) {
+                dropdown.classList.remove("is-open");
+                dropdown.setAttribute("aria-hidden", "true");
+                toggle.setAttribute("aria-expanded", "false");
+                toggle.focus();
+            }
         });
     }
+
+    wireDropdown(settingsToggle, settingsDropdown);
+    wireDropdown(listCategoryFilterToggle, listCategoryFilterDropdown);
 
     if (listCategoryClearBtn) {
         listCategoryClearBtn.addEventListener("click", () => {
@@ -296,38 +358,12 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-
-    // --- Settings dropdown ---
-    settingsToggle.addEventListener("click", (e) => {
-        e.stopPropagation();
-        settingsDropdown.classList.toggle("is-open");
-        settingsDropdown.setAttribute(
-            "aria-hidden",
-            settingsDropdown.classList.contains("is-open") ? "false" : "true"
-        );
-    });
-
-    document.addEventListener("click", (e) => {
-        if (!settingsDropdown.classList.contains("is-open")) return;
-        if (settingsDropdown.contains(e.target) || settingsToggle.contains(e.target)) return;
-        settingsDropdown.classList.remove("is-open");
-        settingsDropdown.setAttribute("aria-hidden", "true");
-    });
-
-    document.addEventListener("click", (e) => {
-        if (!listCategoryFilterDropdown || !listCategoryFilterToggle) return;
-        if (!listCategoryFilterDropdown.classList.contains("is-open")) return;
-        if (listCategoryFilterDropdown.contains(e.target) || listCategoryFilterToggle.contains(e.target)) return;
-        listCategoryFilterDropdown.classList.remove("is-open");
-        listCategoryFilterDropdown.setAttribute("aria-hidden", "true");
-    });
-
     // --- Toggle view all ---
     toggleViewBtn.addEventListener("click", () => {
         showAllWords = !showAllWords;
         toggleViewBtn.textContent = showAllWords ? "Ver recientes" : "Ver todas";
-        const query = searchInput.value.trim().toLowerCase();
-        refreshWordList(query);
+        toggleViewBtn.setAttribute("aria-pressed", showAllWords ? "true" : "false");
+        refreshWordList();
     });
 
     // --- Export CSV ---
@@ -370,7 +406,7 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             if (!res.ok) {
-                const err = await res.json();
+                const err = await res.json().catch(() => ({}));
                 throw new Error(err.detail || "Error al importar");
             }
 
@@ -398,22 +434,34 @@ document.addEventListener("DOMContentLoaded", () => {
     const editNote     = document.getElementById("edit-note");
 
     function openEditModal(word) {
+        lastFocusedElement = document.activeElement;
         editId.value = word.id;
         editRomaji.value = word.romaji;
         editTrans.value = word.translation;
         editNote.value = word.note || "";
         renderCategorySelector(editCategorySelector, word.categories || []);
         editModal.classList.add("show");
+        editRomaji.focus();
     }
 
     function closeEditModal() {
         editModal.classList.remove("show");
+        if (lastFocusedElement && typeof lastFocusedElement.focus === "function") {
+            lastFocusedElement.focus();
+        }
     }
 
     closeModalBtn.addEventListener("click", closeEditModal);
     cancelModalBtn.addEventListener("click", closeEditModal);
     editModal.addEventListener("click", (e) => {
         if (e.target === editModal) closeEditModal();
+    });
+
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && editModal.classList.contains("show")) {
+            e.stopPropagation();
+            closeEditModal();
+        }
     });
 
     editForm.addEventListener("submit", async (e) => {
@@ -426,6 +474,11 @@ document.addEventListener("DOMContentLoaded", () => {
             categories: getSelectedCategories(editCategorySelector),
         };
 
+        if (!data.romaji || !data.translation) {
+            showToast("Romaji y traducción son obligatorios", "error");
+            return;
+        }
+
         try {
             const res = await fetch(`/api/words/${id}`, {
                 method: "PUT",
@@ -433,11 +486,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 body: JSON.stringify(data)
             });
 
-            if (!res.ok) throw new Error("Error al actualizar");
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.detail || "Error al actualizar");
+            }
 
             const updatedWord = await res.json();
             showToast("Palabra actualizada", "success");
-            
+
             const idx = allWords.findIndex(w => w.id === id);
             if (idx !== -1) allWords[idx] = updatedWord;
 
@@ -471,33 +527,48 @@ document.addEventListener("DOMContentLoaded", () => {
                     ${categoriesHtml}
                 </div>
             </div>
-            <div class="word-actions">
-                <button class="word-delete" title="Eliminar">&times;</button>
-            </div>
+            <button type="button" class="word-edit" title="Editar" aria-label="Editar ${escapeHtml(word.romaji)}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+            </button>
+            <button type="button" class="word-delete" title="Eliminar" aria-label="Eliminar ${escapeHtml(word.romaji)}">&times;</button>
         `;
 
         item.querySelector(".word-details").addEventListener("click", () => openEditModal(word));
         item.querySelector(".word-hiragana").addEventListener("click", () => openEditModal(word));
-
-        item.querySelector(".word-delete").addEventListener("click", async (e) => {
+        item.querySelector(".word-edit").addEventListener("click", (e) => {
             e.stopPropagation();
-            const id = word.id;
-            try {
-                const res = await fetch(`/api/words/${id}`, { method: "DELETE" });
-                if (!res.ok) throw new Error();
-                
-                allWords = allWords.filter(w => w.id !== id);
-                
-                item.style.opacity = "0";
-                item.style.transform = "translateX(20px)";
-                setTimeout(() => {
-                    item.remove();
-                    refreshWordList();
-                }, 300);
-                showToast("Palabra eliminada", "success");
-            } catch {
-                showToast("Error al eliminar", "error");
-            }
+            openEditModal(word);
+        });
+
+        item.querySelector(".word-delete").addEventListener("click", (e) => {
+            e.stopPropagation();
+            showConfirm(
+                "Eliminar palabra",
+                `¿Seguro que quieres eliminar 「${toSelectedKana(word.hiragana)}」 (${word.romaji})?`,
+                "Eliminar",
+                async () => {
+                    const id = word.id;
+                    try {
+                        const res = await fetch(`/api/words/${id}`, { method: "DELETE" });
+                        if (!res.ok) throw new Error();
+
+                        allWords = allWords.filter(w => w.id !== id);
+
+                        const el = wordList.querySelector(`.word-item[data-id="${id}"]`);
+                        if (el) {
+                            el.style.opacity = "0";
+                            el.style.transform = "translateX(20px)";
+                            setTimeout(() => {
+                                el.remove();
+                                refreshWordList();
+                            }, 300);
+                        }
+                        showToast("Palabra eliminada", "success");
+                    } catch {
+                        showToast("Error al eliminar", "error");
+                    }
+                }
+            );
         });
 
         return item;
@@ -537,6 +608,16 @@ document.addEventListener("DOMContentLoaded", () => {
         // Apply "recent" limit only when no filters are active
         if (!query && !hasCategoryFilters && !showAllWords) {
             list = list.slice(0, 5);
+        }
+
+        if (list.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "category-loading";
+            empty.textContent = query || hasCategoryFilters
+                ? "Ninguna palabra coincide con el filtro"
+                : "Todavía no hay palabras. Añade la primera arriba.";
+            wordList.appendChild(empty);
+            return;
         }
 
         list.forEach((word) => {

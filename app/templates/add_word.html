@@ -115,10 +115,10 @@
 </section>
 
 <!-- Edit Modal -->
-<div class="modal-overlay" id="edit-modal">
+<div class="modal-overlay" id="edit-modal" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
     <div class="modal-content card">
         <div class="modal-header">
-            <h3>Editar Palabra</h3>
+            <h3 id="edit-modal-title">Editar Palabra</h3>
             <button class="modal-close" id="modal-close">&times;</button>
         </div>
         <form id="edit-word-form" class="modal-form">
@@ -148,9 +148,9 @@
 </div>
 
 <!-- Confirm Modal -->
-<div class="modal-overlay" id="confirm-modal">
+<div class="modal-overlay" id="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-msg">
     <div class="modal-content card" style="max-width: 400px; text-align: center;">
-        <h3 style="margin-bottom: var(--space-4);">Palabra repetida</h3>
+        <h3 id="confirm-title" style="margin-bottom: var(--space-4);">Palabra repetida</h3>
         <p id="confirm-msg" style="color: var(--color-text-muted); margin-bottom: var(--space-8);"></p>
         <div class="modal-actions">
             <button type="button" class="btn btn-secondary" id="confirm-cancel">Cancelar</button>

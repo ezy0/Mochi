@@ -1,6 +1,34 @@
 # Changelog Mochi
 
-## [Unreleased] — Sistema de Categorías
+## [0.5.0]
+
+### Bugs corregidos
+- **Siembra de datos**: antes solo se ejecutaba si el *fichero* `mochi.db` no existía; ahora se siembra cuando la tabla de palabras está vacía (funciona con cualquier motor de BD y si se borran tablas).
+- **Filtro de lista por categorías**: `GET /api/words/?category=a&category=b` solo usaba la primera categoría; ahora aplica lógica OR coherente con `/random`.
+- **TTS sin conexión**: cuando gTTS falla (sin red, cuota) el endpoint devuelve 503 y el frontend cae a la síntesis de voz del navegador (`speechSynthesis`, `ja-JP`). Antes el audio simplemente no sonaba.
+- **TTS en katakana**: el audio de las palabras guardadas en katakana se convierte a hiragana antes de sintetizar (los TTS leen el hiragana mejor).
+- **TTS sílabas**: la ruta `/api/words/hiragana/tts` valida que la entrada sea kana (400 si no).
+- **TTS asíncrono**: la síntesis (llamada de red) se ejecuta fuera del hilo principal (`run_in_threadpool`), sin bloquear el servidor.
+- **Títulos de página**: la página de katakana heredaba el título "Inicio"; cada página tiene ahora su propio `<title>`.
+- **Versión desincronizada**: el footer decía "v0.4" mientras `config.py` decía 0.1.0; ahora se inyecta `APP_VERSION` (0.5.0) desde el contexto.
+- **Eliminar sin confirmación**: borrar una palabra ya pide confirmación (antes se eliminaba con un solo clic).
+- **Edición con campos vacíos**: el modal de edición validaba romaji/traducción en cliente antes de enviar.
+- **Race de palabra aleatoria**: respuestas out-of-order de `loadWord()` ya no pueden mostrar una palabra vieja (guard de secuencia).
+- **Filtro sin resultados**: el selector de categorías de práctica ya no muestra "Sin coincidencias" cuando no hay categorías creadas.
+- **Escape CSS en selectores** de checkboxes (nombres de categoría con caracteres especiales).
+- **Enter global** en práctica: funciona desde cualquier elemento enfocado (botones, TTS) sin interferir con los campos de búsqueda.
+- **Caché de audio en memoria** (LRU, 32 entradas) para reproducir instantáneamente sin refetch.
+
+### Accesibilidad y UI
+- `skip link` (saltar al contenido), `:focus-visible` visible, `sr-only` para encabezados contextuales.
+- ARIA en dropdowns (`aria-expanded`, `aria-hidden`), botones de tema/modo (`aria-pressed`), tarjetas (`aria-label`), historial (`aria-live`/`role=status`).
+- Modales con `role=dialog`/`alertdialog`, cierre con `Escape`, foco al abrir y restaurado al cerrar.
+- Botón explícito de **Editar** en cada palabra (antes solo clic implícito).
+- Mensaje de estado vacío en la lista de palabras cuando el filtro no coincide.
+- Badge de versión movido a la esquina inferior izquierda (no se solapa con los toasts).
+- README actualizado (categorías, katakana, TTS, tabla de API).
+
+### [Unreleased — Sistema de Categorías] (incluido en 0.5.0)
 
 ### Añadido
 

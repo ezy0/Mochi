@@ -1,12 +1,10 @@
 """Database engine, session, and base model configuration."""
-from pathlib import Path
-
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from app.config import BASE_DIR, DATABASE_URL
+from app.config import DATABASE_URL
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
@@ -25,14 +23,12 @@ def get_db():
 
 
 def init_db():
-    """Create all tables (idempotent)."""
-    db_path = Path(BASE_DIR / "mochi.db")
-    is_new_db = not db_path.exists()
-
+    """Create all tables (idempotent) and seed initial data when empty."""
     Base.metadata.create_all(bind=engine)
 
-    if is_new_db:
-        from seed import seed_words
+    # Seed only when the words table is empty (works for any backend and
+    # covers both brand-new databases and pre-existing files with no data).
+    from seed import seed_words
 
-        with SessionLocal() as db:
-            seed_words(db)
+    with SessionLocal() as db:
+        seed_words(db)

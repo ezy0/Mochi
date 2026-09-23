@@ -1,5 +1,9 @@
 /**
  * home.js — Home page: practice + history in one view.
+ *
+ * TTS strategy: try the server endpoint first (gTTS audio), and fall back
+ * to the browser's built-in speech synthesis when the server audio is
+ * unavailable (offline, quota, etc.).
  */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -22,7 +26,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const mobileExportBtn  = document.getElementById("mobile-export-csv-btn");
     const mobileImportBtn  = document.getElementById("mobile-import-csv-btn");
-    
+
     if (mobileExportBtn && exportBtn) {
         mobileExportBtn.addEventListener("click", () => exportBtn.click());
     }
@@ -56,14 +60,16 @@ document.addEventListener("DOMContentLoaded", () => {
     const modeToggle = document.getElementById("mode-toggle");
     const practiceAlphabet = window.MOCHI_PRACTICE_ALPHABET === "katakana" ? "katakana" : "hiragana";
     const practiceSymbol = practiceAlphabet === "katakana" ? "ア" : "あ";
-    
+
     // Guard — elements may not exist if word_count == 0
     if (!questionHiragana) return;
 
     let currentWord = null;
     let stats = { correct: 0, incorrect: 0, streak: 0 };
     let allCategories = [];
+    let isBrowserTtsPlaying = false;
 
+    // --- Kana helpers -------------------------------------------------
     function toPracticeKana(hiraganaText) {
         return practiceAlphabet === "katakana" ? hiraganaToKatakana(hiraganaText) : hiraganaText;
     }
@@ -93,6 +99,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const mode = getMode();
         const modeText = mode === "jp-es" ? `${practiceSymbol} → ES` : `ES → ${practiceSymbol}`;
         modeToggle.querySelector(".mode-text").textContent = modeText;
+        modeToggle.setAttribute("aria-pressed", mode === "es-jp" ? "true" : "false");
         const mobileModeText = document.querySelector(".mobile-mode-text");
         const mobileModeIcon = document.querySelector(".mobile-mode-icon");
         if (mobileModeText) mobileModeText.textContent = modeText;
@@ -113,56 +120,132 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 3000);
     }
 
-    if (modeToggle) {
-        modeToggle.addEventListener("click", () => {
-            const currentMode = getMode();
-            const newMode = currentMode === "jp-es" ? "es-jp" : "jp-es";
-            localStorage.setItem("mochi-practice-mode", newMode);
-            updateModeButton();
-            if (currentWord && feedbackInline.hidden) {
-                questionHiragana.textContent = newMode === "jp-es"
-                    ? toPracticeKana(currentWord.hiragana)
-                    : currentWord.translation;
-            }
-        });
-    }
-    updateModeButton();
+    // --- TTS (server first, browser fallback) --------------------------
+    const audioCache = new Map(); // url -> HTMLAudioElement (successful loads)
+    const browserTtsSupported = typeof speechSynthesis !== "undefined";
 
-    async function playTts() {
-        if (!currentWord) return;
-        try {
-            const audio = new Audio(`/api/words/${currentWord.id}/tts`);
-            await audio.play();
-        } catch {
-            // ignore playback errors
+    function stopBrowserTts() {
+        if (browserTtsSupported) {
+            window.speechSynthesis.cancel();
         }
+        isBrowserTtsPlaying = false;
+    }
+
+    function playBrowserTts(text, utteranceOnEnd) {
+        if (!browserTtsSupported) {
+            utteranceOnEnd && utteranceOnEnd();
+            return false;
+        }
+        // If a previous browser utterance is queued/playing, stop it first
+        if (window.speechSynthesis.speaking) window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "ja-JP";
+        utterance.rate = 0.9;
+        utterance.onstart = () => { isBrowserTtsPlaying = true; };
+        utterance.onend = () => {
+            isBrowserTtsPlaying = false;
+            utteranceOnEnd && utteranceOnEnd();
+        };
+        utterance.onerror = () => {
+            isBrowserTtsPlaying = false;
+            utteranceOnEnd && utteranceOnEnd();
+        };
+        window.speechSynthesis.speak(utterance);
+        return true;
+    }
+
+    async function playTts(url, text) {
+        stopBrowserTts();
+
+        // 1) Previously downloaded audio
+        if (url && audioCache.has(url)) {
+            const audio = audioCache.get(url);
+            try {
+                audio.currentTime = 0;
+                await audio.play();
+                return;
+            } catch {
+                // fall through
+            }
+        }
+
+        // 2) Fetch from server (gTTS); run outside audio() so we can detect failures
+        if (url) {
+            try {
+                const res = await fetch(url);
+                if (res.ok && (res.headers.get("content-type") || "").includes("audio")) {
+                    const blob = await res.blob();
+                    const audio = new Audio(URL.createObjectURL(blob));
+                    audioCache.set(url, audio);
+                    if (audioCache.size > 32) {
+                        // Evict the oldest entry to bound memory
+                        const oldest = audioCache.keys().next().value;
+                        audioCache.delete(oldest);
+                    }
+                    await audio.play();
+                    return;
+                }
+            } catch {
+                // offline / network error → browser fallback below
+            }
+        }
+
+        // 3) Browser fallback
+        if (playBrowserTts(text, null)) return;
+        showToast("Audio no disponible", "error");
     }
 
     if (ttsBtn) {
         ttsBtn.addEventListener("click", () => {
             ttsBtn.blur();
-            playTts();
+            if (!currentWord) return;
+            const url = `/api/words/${currentWord.id}/tts`;
+            const text = currentWord.hiragana;
+            playTts(url, text);
         });
     }
 
-    if (settingsToggle && settingsDropdown) {
-        settingsToggle.addEventListener("click", (e) => {
+    // --- Dropdowns (settings + category filter) ------------------------
+    function wireDropdown(toggle, dropdown) {
+        if (!toggle || !dropdown) return;
+        toggle.addEventListener("click", (e) => {
             e.stopPropagation();
-            settingsDropdown.classList.toggle("is-open");
-            settingsDropdown.setAttribute(
-                "aria-hidden",
-                settingsDropdown.classList.contains("is-open") ? "false" : "true"
-            );
+            const isOpen = dropdown.classList.contains("is-open");
+            // Close all other open dropdowns first
+            document.querySelectorAll(".settings-dropdown.is-open").forEach((d) => {
+                if (d !== dropdown) {
+                    d.classList.remove("is-open");
+                    d.setAttribute("aria-hidden", "true");
+                }
+            });
+            dropdown.classList.toggle("is-open", !isOpen);
+            dropdown.setAttribute("aria-hidden", isOpen ? "true" : "false");
+            toggle.setAttribute("aria-expanded", isOpen ? "false" : "true");
         });
 
         document.addEventListener("click", (e) => {
-            if (!settingsDropdown.classList.contains("is-open")) return;
-            if (settingsDropdown.contains(e.target) || settingsToggle.contains(e.target)) return;
-            settingsDropdown.classList.remove("is-open");
-            settingsDropdown.setAttribute("aria-hidden", "true");
+            if (!dropdown.classList.contains("is-open")) return;
+            if (dropdown.contains(e.target) || toggle.contains(e.target)) return;
+            dropdown.classList.remove("is-open");
+            dropdown.setAttribute("aria-hidden", "true");
+            toggle.setAttribute("aria-expanded", "false");
+        });
+
+        // Escape closes
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && dropdown.classList.contains("is-open")) {
+                dropdown.classList.remove("is-open");
+                dropdown.setAttribute("aria-hidden", "true");
+                toggle.setAttribute("aria-expanded", "false");
+                toggle.focus();
+            }
         });
     }
 
+    wireDropdown(settingsToggle, settingsDropdown);
+    wireDropdown(categoryFilterToggle, categoryFilterDropdown);
+
+    // --- CSV export / import -------------------------------------------
     if (exportBtn) {
         exportBtn.addEventListener("click", async () => {
             try {
@@ -204,7 +287,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 });
 
                 if (!res.ok) {
-                    const err = await res.json();
+                    const err = await res.json().catch(() => ({}));
                     throw new Error(err.detail || "Error al importar");
                 }
 
@@ -220,7 +303,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    // --- Category filter logic ---
+    // --- Category filter logic ------------------------------------------
     async function loadCategories() {
         if (!filterLists.length) return;
         try {
@@ -260,9 +343,9 @@ document.addEventListener("DOMContentLoaded", () => {
                         current = current.filter((c) => c !== cat.name);
                     }
                     setSelectedCategories(current);
-                    
+
                     // Sync the checkboxes in all lists
-                    const allCheckboxes = document.querySelectorAll(`.category-filter-item input[value="${cat.name}"]`);
+                    const allCheckboxes = document.querySelectorAll(`.category-filter-item input[value="${CSS.escape(cat.name)}"]`);
                     allCheckboxes.forEach(cb => cb.checked = checkbox.checked);
 
                     loadWord();
@@ -291,24 +374,6 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 
-    if (categoryFilterToggle && categoryFilterDropdown) {
-        categoryFilterToggle.addEventListener("click", (e) => {
-            e.stopPropagation();
-            categoryFilterDropdown.classList.toggle("is-open");
-            categoryFilterDropdown.setAttribute(
-                "aria-hidden",
-                categoryFilterDropdown.classList.contains("is-open") ? "false" : "true"
-            );
-        });
-
-        document.addEventListener("click", (e) => {
-            if (!categoryFilterDropdown.classList.contains("is-open")) return;
-            if (categoryFilterDropdown.contains(e.target) || categoryFilterToggle.contains(e.target)) return;
-            categoryFilterDropdown.classList.remove("is-open");
-            categoryFilterDropdown.setAttribute("aria-hidden", "true");
-        });
-    }
-
     clearBtns.forEach(btn => {
         btn.addEventListener("click", () => {
             setSelectedCategories([]);
@@ -318,8 +383,27 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     });
 
-    // --- Load a random word ---
+    // --- Mode toggle ------------------------------------------------------
+    if (modeToggle) {
+        modeToggle.addEventListener("click", () => {
+            const currentMode = getMode();
+            const newMode = currentMode === "jp-es" ? "es-jp" : "jp-es";
+            localStorage.setItem("mochi-practice-mode", newMode);
+            updateModeButton();
+            if (currentWord && feedbackInline.hidden) {
+                questionHiragana.textContent = newMode === "jp-es"
+                    ? toPracticeKana(currentWord.hiragana)
+                    : currentWord.translation;
+                answerInput.focus();
+            }
+        });
+    }
+    updateModeButton();
+
+    // --- Load a random word ------------------------------------------------
+    let loadSeq = 0; // guards against out-of-order responses
     async function loadWord() {
+        const seq = ++loadSeq;
         try {
             const selected = getSelectedCategories();
             let url = "/api/words/random";
@@ -328,9 +412,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 url += "?" + params;
             }
             const res = await fetch(url);
-            if (!res.ok) throw new Error();
+            if (!res.ok) {
+                if (res.status === 404) {
+                    questionHiragana.textContent = "—";
+                    showToast("No hay palabras con esos filtros", "error");
+                }
+                throw new Error();
+            }
+            if (seq !== loadSeq) return; // a newer request superseded this one
             currentWord = await res.json();
-            
+
             const mode = getMode();
             questionHiragana.textContent = mode === "jp-es"
                 ? toPracticeKana(currentWord.hiragana)
@@ -355,17 +446,19 @@ document.addEventListener("DOMContentLoaded", () => {
             checkBtn.disabled = false;
             updateModeButton();
         } catch {
-            questionHiragana.textContent = "—";
+            if (seq === loadSeq) {
+                questionHiragana.textContent = "—";
+            }
         }
     }
 
-    // --- Real-time hiragana preview while typing ---
+    // --- Real-time kana preview while typing --------------------------------
     answerInput.addEventListener("input", () => {
         const val = answerInput.value.trim();
         answerHiragana.textContent = val ? romajiToPracticeKana(val) : "";
     });
 
-    // --- Check answer ---
+    // --- Check answer ----------------------------------------------------------
     function checkAnswer() {
         if (!currentWord || checkBtn.disabled) return;
 
@@ -397,12 +490,13 @@ document.addEventListener("DOMContentLoaded", () => {
         feedbackInline.hidden = false;
         feedbackInline.className = `feedback-inline ${isCorrect ? "is-correct" : "is-incorrect"}`;
         fbIcon.textContent = isCorrect ? "✓" : "✗";
-        
+
         if (isCorrect) {
             fbText.textContent = `¡Correcto! — ${currentWord.translation}`;
         } else {
             fbText.textContent = `${currentWord.romaji} (${expectedKana}) — ${currentWord.translation}`;
         }
+        nextBtn.focus();
 
         // Add to history
         addHistoryEntry(currentWord, val, userKana, isCorrect);
@@ -410,31 +504,39 @@ document.addEventListener("DOMContentLoaded", () => {
 
     checkBtn.addEventListener("click", checkAnswer);
 
+    // Enter key: use capture so it works regardless of which element has
+    // focus, without breaking typing in search inputs.
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-            const active = document.activeElement;
-            if (active && (active.classList.contains("history-tts") || active.id === "tts-btn")) {
-                active.blur();
-                return;
-            }
-            if (!feedbackInline.hidden) {
-                loadWord();
-            } else if (!answerInput.disabled) {
-                checkAnswer();
-            }
+        if (e.key !== "Enter") return;
+        const active = document.activeElement;
+
+        // Let TTS buttons handle Enter (they are focused via keyboard)
+        if (active && (active.classList.contains("history-tts") || active.id === "tts-btn")) {
+            active.blur();
+            return;
         }
-    });
+        // Don't hijack Enter inside search inputs or textareas
+        if (active && (active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && active.id !== "answer-input"))) {
+            return;
+        }
+        e.preventDefault();
+        if (!feedbackInline.hidden) {
+            loadWord();
+        } else if (!answerInput.disabled) {
+            checkAnswer();
+        }
+    }, true);
 
     nextBtn.addEventListener("click", loadWord);
 
-    // --- History ---
+    // --- History ------------------------------------------------------------------
     function addHistoryEntry(word, userRomaji, userKana, isCorrect) {
         if (historyEmpty) historyEmpty.remove();
 
         const row = document.createElement("div");
         row.className = `history-row ${isCorrect ? "history-correct" : "history-incorrect"}`;
         row.innerHTML = `
-            <span class="history-status">${isCorrect ? "✓" : "✗"}</span>
+            <span class="history-status" aria-hidden="true">${isCorrect ? "✓" : "✗"}</span>
             <span class="history-hiragana">${escapeHtml(toPracticeKana(word.hiragana))}</span>
             <span class="history-answer">${escapeHtml(userRomaji)} → ${escapeHtml(userKana)}</span>
             <span class="history-translation">
@@ -453,14 +555,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const ttsButton = row.querySelector(".history-tts");
         if (ttsButton) {
             ttsButton.hidden = getMode() !== "jp-es";
-            ttsButton.addEventListener("click", async () => {
+            ttsButton.addEventListener("click", () => {
                 ttsButton.blur();
-                try {
-                    const audio = new Audio(`/api/words/${word.id}/tts`);
-                    await audio.play();
-                } catch {
-                    // ignore playback errors
-                }
+                const url = `/api/words/${word.id}/tts`;
+                const text = word.hiragana;
+                playTts(url, text);
             });
         }
 
