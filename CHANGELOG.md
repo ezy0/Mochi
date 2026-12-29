@@ -1,6 +1,6 @@
 # Changelog Mochi
 
-## [Unreleased]
+## [0.7.0]
 
 ### Repetición espaciada
 - La práctica de palabras guarda las respuestas y decide qué toca: primero las falladas, luego los repasos del día, luego las nuevas.

@@ -11,4 +11,4 @@ DATABASE_URL = os.getenv(
 
 # Title and metadata
 APP_TITLE = "Mochi — Aprende Japonés"
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.7.0"
