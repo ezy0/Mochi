@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import APP_TITLE, APP_VERSION
 from app.database import init_db
-from app.routers import categories, pages, words
+from app.routers import categories, pages, practice, words
 
 
 @asynccontextmanager
@@ -50,4 +50,5 @@ app.mount(
 # Routers
 app.include_router(words.router)
 app.include_router(categories.router)
+app.include_router(practice.router)
 app.include_router(pages.router)

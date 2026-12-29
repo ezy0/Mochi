@@ -1,28 +1,81 @@
 """Pydantic schemas for Word validation and serialization."""
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, field_validator
+
+from app.services.romaji import romaji_error
+
+MAX_CATEGORY_LENGTH = 50
+
+
+def _check_romaji(value: str) -> str:
+    error = romaji_error(value)
+    if error:
+        raise ValueError(error)
+    return value
+
+
+def _clean_categories(names: list[str]) -> list[str]:
+    """Normalize category names: lowercase, no blanks and no repeats.
+
+    Commas separate categories (as in the CSV), so they can't be part of a name.
+    """
+    cleaned: dict[str, None] = {}
+    for name in ",".join(names).lower().split(","):
+        name = name.strip()
+        if len(name) > MAX_CATEGORY_LENGTH:
+            raise ValueError(f"Cada categoría admite como máximo {MAX_CATEGORY_LENGTH} caracteres.")
+        if name:
+            cleaned[name] = None
+    return list(cleaned)
+
+
+Romaji = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=100),
+    AfterValidator(_check_romaji),
+]
+Translation = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+Categories = Annotated[list[str], AfterValidator(_clean_categories)]
+Script = Literal["hiragana", "katakana"]
 
 
 class WordCreate(BaseModel):
     """Schema for creating a new word."""
 
-    romaji: str = Field(..., min_length=1, max_length=100, examples=["sakura"])
-    translation: str = Field(..., min_length=1, max_length=255, examples=["cerezo"])
-    note: str | None = Field(None, max_length=500, examples=["Flor de cerezo"])
-    categories: list[str] = Field(default_factory=list, examples=[["naturaleza"]])
-    script: Literal["hiragana", "katakana"] = Field("hiragana", examples=["hiragana"])
+    romaji: Romaji = Field(..., examples=["sakura"])
+    translation: Translation = Field(..., examples=["cerezo"])
+    note: Note | None = Field(None, examples=["Flor de cerezo"])
+    categories: Categories = Field(default_factory=list, examples=[["naturaleza"]])
+    script: Script = Field("hiragana", examples=["hiragana"])
 
 
 class WordUpdate(BaseModel):
     """Schema for updating an existing word."""
 
-    romaji: str | None = Field(None, min_length=1, max_length=100)
-    translation: str | None = Field(None, min_length=1, max_length=255)
+    romaji: Romaji | None = None
+    translation: Translation | None = None
+    note: Note | None = None
+    categories: Categories | None = None
+    script: Script | None = None
+
+    @field_validator("romaji", "translation")
+    @classmethod
+    def _not_null(cls, v):
+        # Omitting the field keeps the current value; an explicit null is an error
+        if v is None:
+            raise ValueError("Este campo no puede quedar vacío.")
+        return v
+
+
+class SuggestRequest(BaseModel):
+    """Schema for asking category suggestions while the form is being filled."""
+
+    romaji: str | None = Field(None, max_length=100)
+    translation: str | None = Field(None, max_length=255)
     note: str | None = Field(None, max_length=500)
-    categories: list[str] | None = Field(None)
-    script: Literal["hiragana", "katakana"] | None = Field(None)
 
 
 class WordOut(BaseModel):

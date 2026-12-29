@@ -31,6 +31,14 @@ def katakana_home(request: Request, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/kana")
+def kana_page(request: Request):
+    """Practice single kana, without vocabulary."""
+    return templates.TemplateResponse(
+        "kana.html", {"request": request, "app_version": APP_VERSION}
+    )
+
+
 @router.get("/add")
 def add_word_page(request: Request):
     """Form to add a new word."""

@@ -30,5 +30,10 @@ class Word(Base):
         back_populates="words",
     )
 
+    # Only here so that deleting a word deletes its progress: SQLite may give
+    # its id to the next word added.
+    reviews: Mapped[list["Review"]] = relationship("Review", cascade="all, delete-orphan")
+    answers: Mapped[list["Answer"]] = relationship("Answer", cascade="all, delete-orphan")
+
     def __repr__(self) -> str:
         return f"<Word {self.romaji} → {self.hiragana} ({self.translation})>"

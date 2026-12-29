@@ -1,5 +1,36 @@
 # Changelog Mochi
 
+## [Unreleased]
+
+### Repetición espaciada
+- La práctica de palabras guarda las respuestas y decide qué toca: primero las falladas, luego los repasos del día, luego las nuevas.
+- Una palabra no se repite hasta haber respondido otras 15 distintas (o tantas como permita la colección).
+- Al cambiar de modo sale otra palabra, porque la que estaba en pantalla daba la respuesta.
+- Nuevas tablas `reviews` y `answers`, que se crean solas al arrancar.
+
+### Kana sueltos
+- Nueva página `/kana`: práctica de los 107 kana de la tabla de ayuda en hiragana, katakana o ambos, con selección de filas y repaso de los fallados.
+
+### Conversor de romaji
+- Partículas は, を y へ, y saludos `konnichiwa` / `konbanwa` con su grafía correcta.
+- Sonidos de préstamos en katakana: ティ, ディ, トゥ, チェ, シェ, ウェ, ウォ, ヴ…
+- `matcha`, `shimbun` y vocales con macrón (`tōkyō`).
+- `resync_kana.py` actualiza las palabras ya guardadas.
+
+### CSV
+- Nueva columna `script`: al reimportar, las palabras en katakana ya no se duplican en hiragana.
+- Se aceptan archivos con BOM y separados por `;`.
+- La importación se guarda de una vez e informa de las filas no válidas.
+
+### Validación
+- El romaji debe poder convertirse a kana. Se rechazan campos en blanco y categorías de más de 50 caracteres.
+- Una categoría en blanco ya no rompe `/api/categories/`.
+
+### Interfaz
+- Enter vuelve a funcionar en los enlaces y botones de la página de práctica.
+- Añadir: las sugerencias y el aviso de duplicado se ocultan al guardar, las categorías nuevas aparecen sin recargar, la edición respeta el katakana y Enter en el campo de categorías vacío guarda la palabra.
+- Se escapan las comillas al mostrar palabras (evita inyectar HTML).
+
 ## [0.5.0]
 
 ### Bugs corregidos

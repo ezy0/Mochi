@@ -6,6 +6,20 @@
  * unavailable (offline, quota, etc.).
  */
 
+/**
+ * Summarize the result of a CSV import for the user.
+ * @param {{imported: number, skipped: number, invalid: number, errors: {line: number, detail: string}[]}} data
+ * @returns {string}
+ */
+function importSummary(data) {
+    let text = `Importadas: ${data.imported}. Duplicadas: ${data.skipped}.`;
+    if (data.invalid) {
+        const { line, detail } = data.errors[0];
+        text += ` No válidas: ${data.invalid} (línea ${line}: ${detail}).`;
+    }
+    return text;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
     const questionHiragana = document.getElementById("question-hiragana");
     const answerInput      = document.getElementById("answer-input");
@@ -15,6 +29,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const feedbackInline   = document.getElementById("feedback-inline");
     const fbIcon           = document.getElementById("fb-icon");
     const fbText           = document.getElementById("fb-text");
+    const fbDue            = document.getElementById("fb-due");
+    const practiceLeft     = document.getElementById("practice-left");
     const answerSection    = document.getElementById("answer-section");
     const ttsBtn           = document.getElementById("tts-btn");
     const toast            = document.getElementById("toast");
@@ -65,13 +81,16 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!questionHiragana) return;
 
     let currentWord = null;
+    let savingAnswer = Promise.resolve(); // the next word depends on the last answer
     let stats = { correct: 0, incorrect: 0, streak: 0 };
     let allCategories = [];
     let isBrowserTtsPlaying = false;
 
     // --- Kana helpers -------------------------------------------------
-    function toPracticeKana(hiraganaText) {
-        return practiceAlphabet === "katakana" ? hiraganaToKatakana(hiraganaText) : hiraganaText;
+    // Normalize whatever script is stored (hiragana or katakana) to the
+    // practice page's script, so a word always behaves the same on both pages.
+    function toPracticeKana(storedKana) {
+        return toKanaScript(storedKana, practiceAlphabet);
     }
 
     function romajiToPracticeKana(text) {
@@ -80,6 +99,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function getMode() {
         return localStorage.getItem("mochi-practice-mode") || "jp-es";
+    }
+
+    // Progress is kept apart for reading each script and for recalling the word
+    // from its meaning, which is the same exercise on both pages.
+    function getExercise() {
+        return getMode() === "es-jp" ? "meaning" : practiceAlphabet;
     }
 
     function getSelectedCategories() {
@@ -200,7 +225,7 @@ document.addEventListener("DOMContentLoaded", () => {
             ttsBtn.blur();
             if (!currentWord) return;
             const url = `/api/words/${currentWord.id}/tts`;
-            const text = currentWord.hiragana;
+            const text = katakanaToHiragana(currentWord.hiragana); // TTS reads hiragana best
             playTts(url, text);
         });
     }
@@ -292,9 +317,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
 
                 const data = await res.json();
-                const imported = data.imported ?? 0;
-                const skipped = data.skipped ?? 0;
-                showToast(`Importadas: ${imported}. Duplicadas: ${skipped}.`, "success");
+                showToast(importSummary(data), data.invalid ? "error" : "success");
                 // Refresh categories after import
                 await loadCategories();
             } catch (err) {
@@ -390,28 +413,21 @@ document.addEventListener("DOMContentLoaded", () => {
             const newMode = currentMode === "jp-es" ? "es-jp" : "jp-es";
             localStorage.setItem("mochi-practice-mode", newMode);
             updateModeButton();
-            if (currentWord && feedbackInline.hidden) {
-                questionHiragana.textContent = newMode === "jp-es"
-                    ? toPracticeKana(currentWord.hiragana)
-                    : currentWord.translation;
-                answerInput.focus();
-            }
+            // Another word: this one would give away the answer
+            if (currentWord && feedbackInline.hidden) loadWord();
         });
     }
     updateModeButton();
 
-    // --- Load a random word ------------------------------------------------
+    // --- Load the next word --------------------------------------------------
     let loadSeq = 0; // guards against out-of-order responses
     async function loadWord() {
         const seq = ++loadSeq;
         try {
-            const selected = getSelectedCategories();
-            let url = "/api/words/random";
-            if (selected.length > 0) {
-                const params = selected.map((c) => `category=${encodeURIComponent(c)}`).join("&");
-                url += "?" + params;
-            }
-            const res = await fetch(url);
+            await savingAnswer;
+            const params = new URLSearchParams({ exercise: getExercise() });
+            getSelectedCategories().forEach((c) => params.append("category", c));
+            const res = await fetch(`/api/practice/next?${params}`);
             if (!res.ok) {
                 if (res.status === 404) {
                     questionHiragana.textContent = "—";
@@ -420,7 +436,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 throw new Error();
             }
             if (seq !== loadSeq) return; // a newer request superseded this one
-            currentWord = await res.json();
+            const next = await res.json();
+            currentWord = next.word;
+            practiceLeft.textContent = `Repasos para hoy: ${next.due} · Nuevas: ${next.new}`;
 
             const mode = getMode();
             questionHiragana.textContent = mode === "jp-es"
@@ -470,7 +488,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const userKana = romajiToPracticeKana(val);
         const expectedKana = toPracticeKana(currentWord.hiragana);
-        const isCorrect = userKana === expectedKana;
+        const isCorrect = isCorrectReading(val, currentWord, practiceAlphabet);
 
         // Update stats
         if (isCorrect) {
@@ -497,28 +515,38 @@ document.addEventListener("DOMContentLoaded", () => {
             fbText.textContent = `${currentWord.romaji} (${expectedKana}) — ${currentWord.translation}`;
         }
         nextBtn.focus();
+        savingAnswer = saveAnswer(currentWord.id, isCorrect);
 
         // Add to history
         addHistoryEntry(currentWord, val, userKana, isCorrect);
     }
 
+    async function saveAnswer(wordId, isCorrect) {
+        fbDue.textContent = "";
+        try {
+            const res = await fetch("/api/practice/answers", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ word_id: wordId, exercise: getExercise(), correct: isCorrect }),
+            });
+            if (!res.ok) throw new Error();
+            const { days } = await res.json();
+            fbDue.textContent = days === 0 ? "Volverá dentro de unas palabras"
+                : days === 1 ? "Volverá mañana"
+                : `Volverá en ${days} días`;
+        } catch {
+            showToast("No se ha podido guardar la respuesta", "error");
+        }
+    }
+
     checkBtn.addEventListener("click", checkAnswer);
 
-    // Enter key: use capture so it works regardless of which element has
-    // focus, without breaking typing in search inputs.
+    // Enter checks the answer or moves on, unless the focus is on another
+    // control (link, button, search field…), which keeps its own behaviour.
     document.addEventListener("keydown", (e) => {
         if (e.key !== "Enter") return;
-        const active = document.activeElement;
-
-        // Let TTS buttons handle Enter (they are focused via keyboard)
-        if (active && (active.classList.contains("history-tts") || active.id === "tts-btn")) {
-            active.blur();
-            return;
-        }
-        // Don't hijack Enter inside search inputs or textareas
-        if (active && (active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && active.id !== "answer-input"))) {
-            return;
-        }
+        const control = e.target.closest("a, button, input, select, textarea");
+        if (control && control !== answerInput) return;
         e.preventDefault();
         if (!feedbackInline.hidden) {
             loadWord();
@@ -558,7 +586,7 @@ document.addEventListener("DOMContentLoaded", () => {
             ttsButton.addEventListener("click", () => {
                 ttsButton.blur();
                 const url = `/api/words/${word.id}/tts`;
-                const text = word.hiragana;
+                const text = katakanaToHiragana(word.hiragana);
                 playTts(url, text);
             });
         }

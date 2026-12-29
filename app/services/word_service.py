@@ -13,8 +13,11 @@ class WordService:
     """Encapsulates CRUD and practice operations for words."""
 
     @staticmethod
-    def create(db: Session, data: WordCreate) -> Word:
-        """Add a new word, auto-generating hiragana from romaji."""
+    def create(db: Session, data: WordCreate, commit: bool = True) -> Word:
+        """Add a new word, auto-generating hiragana from romaji.
+
+        With `commit=False` the caller commits (e.g. to import many at once).
+        """
         script = data.script if data.script in {"hiragana", "katakana"} else "hiragana"
         kana = romaji_to_katakana(data.romaji) if script == "katakana" else romaji_to_hiragana(data.romaji)
         word = Word(
@@ -30,8 +33,9 @@ class WordService:
             categories = [CategoryService.get_or_create(db, name) for name in data.categories]
             word.categories = categories
 
-        db.commit()
-        db.refresh(word)
+        if commit:
+            db.commit()
+            db.refresh(word)
         return word
 
     @staticmethod

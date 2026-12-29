@@ -7,30 +7,47 @@
 {% block content %}
 <section class="page-section">
     <div class="container container-sm">
-        <div class="page-header">
-            <h1>Añadir Palabras</h1>
-            <p class="page-subtitle">Añade palabras nuevas al vocabulario</p>
+        <div class="page-header page-header-row">
+            <div>
+                <h1>Añadir Palabras</h1>
+                <p class="page-subtitle">Añade palabras nuevas al vocabulario</p>
+            </div>
+            <span class="page-word-count" id="page-word-count" title="Palabras en tu colección">0 palabras</span>
         </div>
 
         <form id="add-word-form" class="card form-card">
-            <div class="form-group">
-                <label for="romaji" class="form-label">Romaji</label>
-                <input
-                    type="text"
-                    id="romaji"
-                    name="romaji"
-                    class="form-input"
-                    placeholder="ej: sakura"
-                    required
-                    autocomplete="off"
-                >
-                <div class="hiragana-preview" id="hiragana-preview">
-                    <span class="preview-label" id="preview-label">Hiragana:</span>
-                    <span class="preview-text" id="preview-text">—</span>
+            <div class="form-row form-row-split">
+                <div class="form-group form-group-grow">
+                    <label for="romaji" class="form-label">Romaji</label>
+                    <input
+                        type="text"
+                        id="romaji"
+                        maxlength="100"
+                        name="romaji"
+                        class="form-input"
+                        placeholder="ej: sakura"
+                        required
+                        autocomplete="off"
+                        autocapitalize="off"
+                        spellcheck="false"
+                    >
+                    <div class="field-hint" id="romaji-hint" hidden></div>
+                    <div class="field-hint field-hint-warn" id="duplicate-hint" hidden></div>
                 </div>
-                <div class="kana-script-switch" role="group" aria-label="Tipo de kana">
+
+                <div class="form-group form-group-preview" aria-hidden="true">
+                    <div class="mini-flashcard" id="mini-flashcard">
+                        <span class="mini-flashcard-kana" id="preview-text">—</span>
+                        <span class="mini-flashcard-romaji" id="preview-romaji"></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <div class="kana-script-switch kana-script-switch-row" role="group" aria-label="Tipo de kana">
                     <button type="button" class="kana-script-btn active" id="script-hiragana-btn" data-script="hiragana">Hiragana</button>
                     <button type="button" class="kana-script-btn" id="script-katakana-btn" data-script="katakana">Katakana</button>
+                    <span class="kana-script-note" id="kana-script-note">Se guardará en hiragana</span>
                 </div>
             </div>
 
@@ -39,6 +56,7 @@
                 <input
                     type="text"
                     id="translation"
+                    maxlength="255"
                     name="translation"
                     class="form-input"
                     placeholder="ej: cerezo"
@@ -53,24 +71,44 @@
                 </label>
                 <textarea
                     id="note"
+                    maxlength="500"
                     name="note"
                     class="form-input form-textarea"
                     placeholder="ej: Flor de cerezo, símbolo de Japón"
-                    rows="3"
+                    rows="2"
                 ></textarea>
             </div>
 
             <div class="form-group">
-                <label class="form-label">
+                <label for="category-input" class="form-label">
                     Categorías
-                    <span class="label-optional">(opcional)</span>
+                    <span class="label-optional">(opcional — escribe y pulsa Enter)</span>
                 </label>
-                <div class="category-selector" id="category-selector">
-                    <p class="category-loading">Cargando categorías...</p>
+                <div class="chip-input" id="category-chip-input">
+                    <div class="chip-input-chips" id="category-chips"></div>
+                    <input
+                        type="text"
+                        id="category-input"
+                        maxlength="50"
+                        class="chip-input-field"
+                        placeholder="ej: naturaleza, verbos…"
+                        autocomplete="off"
+                        role="combobox"
+                        aria-expanded="false"
+                        aria-controls="category-suggest"
+                        aria-label="Añadir categoría"
+                    >
+                    <div class="chip-suggest" id="category-suggest" role="listbox" hidden></div>
+                </div>
+                <div class="suggest-row" id="suggest-row" hidden>
+                    <span class="suggest-label">Sugerido:</span>
+                    <div class="suggest-chips" id="suggest-chips"></div>
+                    <button type="button" class="suggest-apply" id="suggest-apply">Aplicar</button>
+                    <button type="button" class="suggest-dismiss" id="suggest-dismiss" aria-label="Descartar sugerencias">&times;</button>
                 </div>
             </div>
 
-            <button type="submit" class="btn btn-primary btn-block" id="submit-btn">
+            <button type="submit" class="btn btn-primary btn-block btn-lg" id="submit-btn">
                 Guardar Palabra
             </button>
         </form>
@@ -80,21 +118,21 @@
 
         <!-- Recent words list -->
         <div class="recent-words" id="recent-words">
-            <div class="collection-toolbar">
-                <div class="search-bar-container">
-                    <input
-                        type="text"
-                        id="word-search"
-                        class="form-input"
-                        placeholder="Buscar palabra (japonés o español)..."
-                        autocomplete="off"
-                    >
-                </div>
-            </div>
             <div class="collection-header">
-                <h2 class="section-title">Palabras añadidas recientemente</h2>
+                <div>
+                    <h2 class="section-title" id="collection-title">Palabras añadidas recientemente</h2>
+                    <p class="collection-count" id="collection-count"></p>
+                </div>
                 <div class="collection-actions">
                     <button type="button" class="btn btn-secondary btn-sm" id="toggle-view-btn">Ver todas</button>
+                    <label class="select-sm" for="sort-select" title="Ordenar">
+                        <span class="sr-only">Ordenar</span>
+                        <select id="sort-select" class="form-input select-input">
+                            <option value="recent">Recientes</option>
+                            <option value="asc">A–Z (romaji)</option>
+                            <option value="desc">Z–A (romaji)</option>
+                        </select>
+                    </label>
                     <button type="button" class="btn btn-secondary btn-sm" id="list-script-toggle-btn">Hiragana</button>
                     <div class="settings-menu list-category-filter-menu">
                         <button type="button" class="btn btn-secondary btn-sm" id="list-category-filter-toggle">Filtrar categorías</button>
@@ -109,7 +147,33 @@
                     </div>
                 </div>
             </div>
-            <div class="word-list" id="word-list"></div>
+
+            <div class="collection-toolbar">
+                <div class="search-bar-container">
+                    <input
+                        type="text"
+                        id="word-search"
+                        class="form-input"
+                        placeholder="Buscar palabra (japonés o español)..."
+                        autocomplete="off"
+                        aria-label="Buscar palabra"
+                    >
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="select-mode-btn" aria-pressed="false">
+                    Seleccionar
+                </button>
+            </div>
+
+            <div class="bulk-bar" id="bulk-bar" hidden>
+                <span class="bulk-count" id="bulk-count">0 seleccionadas</span>
+                <div class="bulk-actions">
+                    <button type="button" class="btn btn-secondary btn-xs" id="bulk-select-all-btn">Seleccionar todas</button>
+                    <button type="button" class="btn btn-secondary btn-xs" id="bulk-clear-btn">Limpiar</button>
+                    <button type="button" class="btn btn-danger btn-xs" id="bulk-delete-btn">Eliminar seleccionadas</button>
+                </div>
+            </div>
+
+            <div class="word-list" id="word-list" aria-describedby="collection-title"></div>
         </div>
     </div>
 </section>
@@ -119,25 +183,44 @@
     <div class="modal-content card">
         <div class="modal-header">
             <h3 id="edit-modal-title">Editar Palabra</h3>
-            <button class="modal-close" id="modal-close">&times;</button>
+            <button class="modal-close" id="modal-close" aria-label="Cerrar" type="button">&times;</button>
         </div>
         <form id="edit-word-form" class="modal-form">
             <input type="hidden" id="edit-id">
             <div class="form-group">
                 <label for="edit-romaji" class="form-label">Romaji</label>
-                <input type="text" id="edit-romaji" class="form-input" required autocomplete="off">
+                <input type="text" id="edit-romaji" maxlength="100" class="form-input" required autocomplete="off" autocapitalize="off" spellcheck="false">
+                <div class="mini-flashcard mini-flashcard-sm" id="edit-mini-flashcard" aria-hidden="true">
+                    <span class="mini-flashcard-kana" id="edit-preview-text">—</span>
+                    <span class="mini-flashcard-romaji" id="edit-preview-romaji"></span>
+                </div>
             </div>
             <div class="form-group">
                 <label for="edit-translation" class="form-label">Traducción</label>
-                <input type="text" id="edit-translation" class="form-input" required>
+                <input type="text" id="edit-translation" maxlength="255" class="form-input" required>
             </div>
             <div class="form-group">
                 <label for="edit-note" class="form-label">Nota</label>
-                <textarea id="edit-note" class="form-input form-textarea" rows="3"></textarea>
+                <textarea id="edit-note" maxlength="500" class="form-input form-textarea" rows="2"></textarea>
             </div>
             <div class="form-group">
-                <label class="form-label">Categorías</label>
-                <div class="category-selector" id="edit-category-selector"></div>
+                <label for="edit-category-input" class="form-label">Categorías</label>
+                <div class="chip-input" id="edit-chip-input">
+                    <div class="chip-input-chips" id="edit-category-chips"></div>
+                    <input
+                        type="text"
+                        id="edit-category-input"
+                        maxlength="50"
+                        class="chip-input-field"
+                        placeholder="ej: naturaleza, verbos…"
+                        autocomplete="off"
+                        role="combobox"
+                        aria-expanded="false"
+                        aria-controls="edit-category-suggest"
+                        aria-label="Añadir categoría"
+                    >
+                    <div class="chip-suggest" id="edit-category-suggest" role="listbox" hidden></div>
+                </div>
             </div>
             <div class="modal-actions">
                 <button type="button" class="btn btn-secondary" id="modal-cancel">Cancelar</button>
@@ -175,6 +258,7 @@
     <div class="settings-dropdown" id="settings-dropdown" aria-hidden="true">
         <button type="button" class="btn btn-secondary btn-sm" id="export-csv-btn">Exportar CSV</button>
         <button type="button" class="btn btn-secondary btn-sm" id="import-csv-btn">Importar CSV</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="categorize-btn" title="Asignar categoría automática a las palabras que no tengan">Categorizar sin categoría</button>
         <input type="file" id="import-csv-file" accept=".csv" hidden>
     </div>
 </div>
@@ -191,6 +275,7 @@
     <div class="mobile-extras-actions">
         <button type="button" class="btn btn-secondary btn-sm" id="mobile-export-csv-btn">Exportar CSV</button>
         <button type="button" class="btn btn-secondary btn-sm" id="mobile-import-csv-btn">Importar CSV</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="mobile-categorize-btn">Categorizar sin categoría</button>
     </div>
 </div>
 {% endblock %}

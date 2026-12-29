@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}Práctica de kana sueltos{% endblock %}
+{% block nav_kana %}active{% endblock %}
+{% block nav_kana_mobile %}active{% endblock %}
+
+{# There is no translation to practise here, so the direction toggle is left out #}
+{% block nav_mode %}{% endblock %}
+{% block nav_mode_mobile %}{% endblock %}
+
+{% block content %}
+<section class="page-section">
+    <div class="container container-sm">
+
+        <h1 class="sr-only">Práctica de kana sueltos</h1>
+
+        <!-- Flashcard -->
+        <div class="flashcard-container">
+            <div class="flashcard">
+                <div class="flashcard-front">
+                    <span class="flashcard-hiragana" id="kana-question" lang="ja" aria-live="polite">—</span>
+                </div>
+                <button class="tts-btn" id="kana-tts-btn" aria-label="Escuchar pronunciación" type="button">
+                    <svg class="tts-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 10v4h4l5 4V6l-5 4H5z"></path>
+                        <path d="M15.5 9.5a3 3 0 0 1 0 5"></path>
+                        <path d="M18 7a6 6 0 0 1 0 10"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Answer input -->
+        <div class="answer-section">
+            <label for="kana-answer" class="sr-only">Escribe la lectura en romaji</label>
+            <div class="input-group">
+                <input type="text" id="kana-answer" class="form-input answer-input" placeholder="Escribe en romaji..."
+                    maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus>
+            </div>
+            <button class="btn btn-primary btn-block" id="kana-check-btn" type="button">Comprobar</button>
+        </div>
+
+        <div class="feedback-inline" id="kana-feedback" role="status" hidden>
+            <span class="feedback-inline-icon" id="kana-feedback-icon" aria-hidden="true"></span>
+            <span class="feedback-inline-text" id="kana-feedback-text"></span>
+            <button class="btn btn-secondary btn-sm" id="kana-next-btn" type="button">Siguiente →</button>
+        </div>
+
+        <!-- Score bar -->
+        <div class="score-bar" role="group" aria-label="Estadísticas de la sesión">
+            <div class="score-item score-correct" aria-label="Aciertos">
+                <span class="score-icon" aria-hidden="true">✓</span>
+                <span id="kana-correct">0</span>
+            </div>
+            <div class="score-item score-incorrect" aria-label="Errores">
+                <span class="score-icon" aria-hidden="true">✗</span>
+                <span id="kana-incorrect">0</span>
+            </div>
+            <div class="score-item score-streak" aria-label="Racha actual">
+                <span class="score-icon" aria-hidden="true">🔥</span>
+                <span id="kana-streak">0</span>
+            </div>
+        </div>
+
+        <p class="kana-review" id="kana-review" hidden>Por repasar: <span id="kana-review-list" lang="ja"></span></p>
+
+        <!-- What to practise -->
+        <div class="kana-picker">
+            <div class="kana-picker-header">
+                <h2 class="section-title">Qué practicar</h2>
+                <span class="kana-picker-count" id="kana-count"></span>
+            </div>
+            <div class="kana-script-switch kana-picker-scripts" id="kana-scripts" role="group" aria-label="Tipo de kana">
+                <button type="button" class="kana-script-btn" data-script="both">Ambos</button>
+                <button type="button" class="kana-script-btn" data-script="hiragana">Hiragana</button>
+                <button type="button" class="kana-script-btn" data-script="katakana">Katakana</button>
+            </div>
+            <div id="kana-groups"></div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/kana.js"></script>
+{% endblock %}

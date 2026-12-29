@@ -51,7 +51,10 @@
         <!-- Inline feedback (appears briefly, then auto-advances) -->
         <div class="feedback-inline" id="feedback-inline" role="status" hidden>
             <span class="feedback-inline-icon" id="fb-icon" aria-hidden="true"></span>
-            <span class="feedback-inline-text" id="fb-text"></span>
+            <span class="feedback-inline-text">
+                <span id="fb-text"></span>
+                <small class="feedback-inline-due" id="fb-due"></small>
+            </span>
             <button class="btn btn-secondary btn-sm" id="next-btn">Siguiente →</button>
         </div>
 
@@ -70,6 +73,8 @@
                 <span id="streak-count">0</span>
             </div>
         </div>
+
+        <p class="practice-left" id="practice-left"></p>
 
         <!-- History -->
         <div class="history-section" id="history-section">

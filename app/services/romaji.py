@@ -1,8 +1,13 @@
-"""Romaji → Hiragana conversion.
+"""Romaji → kana conversion.
 
-Uses a greedy longest-match algorithm over a mapping table.
-Handles digraphs (sha, chi, tsu …) and long vowels correctly.
+Uses a greedy longest-match algorithm over a mapping table, applied word by
+word so that particles (wa → は, o → を, e → へ) can be told apart.
+
+`app/static/js/romaji.js` mirrors this module: change both together. The shared
+cases in `tests/romaji_cases.json` check that they agree.
 """
+import re
+import unicodedata
 
 # Ordered from longest to shortest so the greedy matcher works.
 _ROMAJI_MAP: list[tuple[str, str]] = [
@@ -10,6 +15,7 @@ _ROMAJI_MAP: list[tuple[str, str]] = [
     ("xtsu", "っ"),
     # Three-character combinations (digraphs with y-row)
     ("sha", "しゃ"), ("shi", "し"), ("shu", "しゅ"), ("sho", "しょ"),
+    ("sya", "しゃ"), ("syu", "しゅ"), ("syo", "しょ"), ("zya", "じゃ"), ("zyu", "じゅ"), ("zyo", "じょ"),
     ("chi", "ち"), ("tsu", "つ"),
     ("cha", "ちゃ"), ("chu", "ちゅ"), ("cho", "ちょ"),
     ("tya", "ちゃ"), ("tyi", "ちぃ"), ("tyu", "ちゅ"), ("tye", "ちぇ"), ("tyo", "ちょ"),
@@ -23,7 +29,17 @@ _ROMAJI_MAP: list[tuple[str, str]] = [
     ("pya", "ぴゃ"), ("pyi", "ぴぃ"), ("pyu", "ぴゅ"), ("pye", "ぴぇ"), ("pyo", "ぴょ"),
     ("jya", "じゃ"), ("jyi", "じぃ"), ("jyu", "じゅ"), ("jye", "じぇ"), ("jyo", "じょ"),
     ("dya", "ぢゃ"), ("dyi", "ぢぃ"), ("dyu", "ぢゅ"), ("dye", "ぢぇ"), ("dyo", "ぢょ"),
+    # Sounds used in loanwords
+    ("she", "しぇ"), ("che", "ちぇ"),
+    ("tsa", "つぁ"), ("tsi", "つぃ"), ("tse", "つぇ"), ("tso", "つぉ"),
+    ("thi", "てぃ"), ("thu", "てゅ"), ("dhi", "でぃ"), ("dhu", "でゅ"),
+    ("twu", "とぅ"), ("dwu", "どぅ"),
+    ("fya", "ふゃ"), ("fyu", "ふゅ"), ("fyo", "ふょ"), ("vyu", "ゔゅ"),
+    ("kwa", "くぁ"), ("kwi", "くぃ"), ("kwe", "くぇ"), ("kwo", "くぉ"), ("gwa", "ぐぁ"),
+    # Obsolete kana (same spelling as Japanese input methods)
+    ("wyi", "ゐ"), ("wye", "ゑ"),
     # Two-character combinations
+    ("va", "ゔぁ"), ("vi", "ゔぃ"), ("vu", "ゔ"), ("ve", "ゔぇ"), ("vo", "ゔぉ"),
     ("ka", "か"), ("ki", "き"), ("ku", "く"), ("ke", "け"), ("ko", "こ"),
     ("sa", "さ"), ("si", "し"), ("su", "す"), ("se", "せ"), ("so", "そ"),
     ("ta", "た"), ("ti", "ち"), ("tu", "つ"), ("te", "て"), ("to", "と"),
@@ -32,7 +48,7 @@ _ROMAJI_MAP: list[tuple[str, str]] = [
     ("ma", "ま"), ("mi", "み"), ("mu", "む"), ("me", "め"), ("mo", "も"),
     ("ra", "ら"), ("ri", "り"), ("ru", "る"), ("re", "れ"), ("ro", "ろ"),
     ("ya", "や"), ("yi", "い"), ("yu", "ゆ"), ("ye", "いぇ"), ("yo", "よ"),
-    ("wa", "わ"), ("wi", "ゐ"), ("we", "ゑ"), ("wo", "を"),
+    ("wa", "わ"), ("wi", "うぃ"), ("we", "うぇ"), ("wo", "を"),
     ("ga", "が"), ("gi", "ぎ"), ("gu", "ぐ"), ("ge", "げ"), ("go", "ご"),
     ("za", "ざ"), ("zi", "じ"), ("zu", "ず"), ("ze", "ぜ"), ("zo", "ぞ"),
     ("da", "だ"), ("di", "ぢ"), ("du", "づ"), ("de", "で"), ("do", "ど"),
@@ -51,8 +67,31 @@ _ROMAJI_MAP: list[tuple[str, str]] = [
 _MAP_DICT: dict[str, str] = {k: v for k, v in _ROMAJI_MAP}
 _MAX_LEN = max(len(k) for k in _MAP_DICT)
 
-# Consonants that trigger gemination (っ) when doubled.
-_GEMINATE_CONSONANTS = set("bcdfghjklmpqrstvwxyz")
+# In katakana these spellings mean the loanword sound (paatii → パーティー),
+# while in hiragana they are the Kunrei/IME spelling of ち, ぢ, つ, づ…
+_KATAKANA_OVERRIDES: dict[str, str] = {
+    "ti": "てぃ", "di": "でぃ", "tu": "とぅ", "du": "どぅ", "dyu": "でゅ", "wo": "うぉ",
+}
+
+# Particles written differently from how they sound, when they are a separate word.
+_PARTICLES: dict[str, str] = {"wa": "は", "o": "を", "wo": "を", "e": "へ"}
+
+# Fixed expressions that contain the particle は.
+_FIXED_SPELLINGS: dict[str, str] = {
+    "こんにちわ": "こんにちは", "こんばんわ": "こんばんは", "でわ": "では",
+}
+
+# Long vowels with a macron. ō is almost always おう in Japanese words, but a
+# plain long o (ー) in loanwords.
+_MACRONS: dict[str, str] = {"ā": "aa", "ī": "ii", "ū": "uu", "ē": "ee", "ō": "ou"}
+_CIRCUMFLEX = str.maketrans("âîûêô’", "āīūēō'")
+
+_PUNCTUATION = "?!.,"
+_TOKEN_RE = re.compile(r"[?!.,]+|[^\s?!.,]+")
+_ALLOWED_RE = re.compile(r"[a-zāīūēō\s'\-?!.,]+")
+
+# Consonants that trigger gemination (っ) when doubled ("mm" is んm, not っm).
+_GEMINATE_CONSONANTS = set("bcdfghjklpqrstvwxyz")
 
 
 _HIRAGANA_VOWEL_MAP = {
@@ -88,6 +127,7 @@ _HIRAGANA_VOWEL_MAP = {
     "わ": "a", "ゐ": "i", "ゑ": "e", "を": "o",
     # N
     "ん": None,
+    "ゔ": "u",
     # Small kana (used in digraphs — vowel of the small char determines the combo's vowel)
     "ゃ": "a", "ゅ": "u", "ょ": "o",
     "ぁ": "a", "ぃ": "i", "ぅ": "u", "ぇ": "e", "ぉ": "o",
@@ -99,6 +139,80 @@ _HIRAGANA_VOWEL_CHARS = {"あ": "a", "い": "i", "う": "u", "え": "e", "お": 
 _VOWEL_TO_HIRAGANA = {"a": "あ", "i": "い", "u": "う", "e": "え", "o": "お"}
 
 
+def _normalize_romaji(text: str) -> str:
+    return unicodedata.normalize("NFC", text).lower().translate(_CIRCUMFLEX).strip()
+
+
+def _convert_word(text: str, katakana: bool) -> str:
+    """Convert a single romaji word (no spaces) to hiragana characters."""
+    result: list[str] = []
+    ignore_chars = {"'", "-"}
+    i = 0
+    length = len(text)
+
+    while i < length:
+        if text[i] in ignore_chars:
+            i += 1
+            continue
+
+        # --- Geminate consonant (っ): repeated consonant, or "tch" (matcha) ---
+        if (
+            i + 1 < length
+            and text[i] == text[i + 1]
+            and text[i] in _GEMINATE_CONSONANTS
+        ) or text.startswith("tch", i):
+            result.append("っ")
+            i += 1  # skip one of the pair, next iteration will consume the syllable
+            continue
+
+        # --- 'n' before a consonant (not 'y') → ん; also 'm' in "shimbun" ---
+        if i + 1 < length:
+            next_ch = text[i + 1]
+            if (text[i] == "n" and next_ch not in "aiueoyn") or (
+                text[i] == "m" and next_ch in "bpm"
+            ):
+                result.append("ん")
+                i += 1
+                continue
+
+        # --- Greedy longest match ---
+        for size in range(min(_MAX_LEN, length - i), 0, -1):
+            chunk = text[i : i + size]
+            kana = (_KATAKANA_OVERRIDES.get(chunk) if katakana else None) or _MAP_DICT.get(chunk)
+            if kana:
+                result.append(kana)
+                i += size
+                break
+        else:
+            # Keep unrecognised characters as-is
+            result.append(text[i])
+            i += 1
+
+    return "".join(result)
+
+
+def _convert_words(text: str, katakana: bool) -> list[str]:
+    """Convert romaji to a list of words written with hiragana characters."""
+    text = _normalize_romaji(text)
+    for macron, vowels in _MACRONS.items():
+        text = text.replace(macron, "oo" if katakana and macron == "ō" else vowels)
+
+    words: list[str] = []
+    after_word = False  # a particle always follows another word
+    for token in _TOKEN_RE.findall(text):
+        if token[0] in _PUNCTUATION:
+            words.append(token)
+            after_word = False
+            continue
+        if token in _PARTICLES and (after_word or token == "wo"):
+            words.append(_PARTICLES[token])
+        else:
+            kana = _convert_word(token, katakana)
+            words.append(_FIXED_SPELLINGS.get(kana, kana))
+        after_word = True
+    return words
+
+
 def romaji_to_hiragana(text: str) -> str:
     """Convert a romaji string to hiragana.
 
@@ -107,54 +221,26 @@ def romaji_to_hiragana(text: str) -> str:
     >>> romaji_to_hiragana("sakura")
     'さくら'
     >>> romaji_to_hiragana("konnichiwa")
-    'こんにちわ'
+    'こんにちは'
     >>> romaji_to_hiragana("gakkou")
     'がっこう'
+    >>> romaji_to_hiragana("sakkaa o shimasu")
+    'さっかあをします'
     """
-    text = text.lower().strip()
-    result: list[str] = []
-    ignore_chars = {" ", "'", "-"}
-    i = 0
-    length = len(text)
+    return "".join(_convert_words(text, katakana=False))
 
-    while i < length:
-        if text[i] in ignore_chars:
-            i += 1
-            continue
-        # --- Geminate consonant (っ): same consonant repeated ---
-        if (
-            i + 1 < length
-            and text[i] == text[i + 1]
-            and text[i] in _GEMINATE_CONSONANTS
-        ):
-            result.append("っ")
-            i += 1  # skip one of the pair, next iteration will consume the syllable
-            continue
 
-        # --- 'n' before a consonant (not 'y') or end → ん ---
-        if text[i] == "n" and i + 1 < length:
-            next_ch = text[i + 1]
-            if next_ch not in "aiueoy" and next_ch != "n":
-                result.append("ん")
-                i += 1
-                continue
-
-        # --- Greedy longest match ---
-        matched = False
-        for size in range(min(_MAX_LEN, length - i), 0, -1):
-            chunk = text[i : i + size]
-            if chunk in _MAP_DICT:
-                result.append(_MAP_DICT[chunk])
-                i += size
-                matched = True
-                break
-
-        if not matched:
-            # Keep unrecognised characters as-is (spaces, punctuation, etc.)
-            result.append(text[i])
-            i += 1
-
-    return "".join(result)
+def romaji_error(text: str) -> str | None:
+    """Explain why a romaji string cannot become kana, or None if it can."""
+    if not _ALLOWED_RE.fullmatch(_normalize_romaji(text)):
+        return "El romaji solo admite letras latinas, espacios, guiones y apóstrofos."
+    kana = romaji_to_hiragana(text)
+    leftover = "".join(re.findall(r"[a-z]", kana))
+    if leftover:
+        return f"El romaji no es válido: no se puede convertir «{leftover}» a kana."
+    if not re.search(r"[\u3041-\u3096]", kana):
+        return "El romaji no puede estar vacío."
+    return None
 
 
 def _hiragana_vowel(ch: str) -> str | None:
@@ -236,7 +322,8 @@ def katakana_to_hiragana(text: str) -> str:
 
 def romaji_to_katakana(text: str) -> str:
     """Convert a romaji string to katakana."""
-    return hiragana_to_katakana(romaji_to_hiragana(text))
+    # Word by word, so a vowel is never merged with the previous word into ー
+    return "".join(hiragana_to_katakana(word) for word in _convert_words(text, katakana=True))
 
 
 def detect_kana_script(text: str) -> str:

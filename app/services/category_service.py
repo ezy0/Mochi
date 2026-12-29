@@ -10,7 +10,7 @@ class CategoryService:
     @staticmethod
     def get_all(db: Session) -> list[Category]:
         """Return all categories ordered by name."""
-        return db.query(Category).order_by(Category.name).all()
+        return db.query(Category).filter(Category.name != "").order_by(Category.name).all()
 
     @staticmethod
     def get_or_create(db: Session, name: str) -> Category:
