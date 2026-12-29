@@ -25,9 +25,9 @@ class CacheControlStaticFiles(StaticFiles):
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
         if response.status_code in {200, 304}:
-            response.headers.setdefault(
-                "Cache-Control", f"public, max-age={self.cache_max_age}"
-            )
+            # Fonts never change (a new one would get another file name)
+            max_age = 31536000 if path.startswith("fonts/") else self.cache_max_age
+            response.headers.setdefault("Cache-Control", f"public, max-age={max_age}")
             vary = response.headers.get("Vary")
             if vary:
                 if "Accept-Encoding" not in vary:

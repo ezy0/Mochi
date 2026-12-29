@@ -1,5 +1,12 @@
 # Changelog Mochi
 
+## [Unreleased]
+
+### Rendimiento
+- El audio de cada palabra se descarga al mostrarla, para que suene al instante al pulsar el altavoz.
+- La espera a Google para generar el audio tiene un límite de 5 segundos; después se usa la voz del navegador.
+- Las fuentes se sirven desde la app (antes Google Fonts), con la japonesa reducida a los kana y las letras latinas.
+
 ## [0.7.0]
 
 ### Repetición espaciada

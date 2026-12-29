@@ -55,6 +55,7 @@
     - **`kana.html`**: Práctica de kana sueltos.
     - **`add_word.html`**: Panel de gestión y creación de vocabulario.
 - **`app/static/css/style.css`**: Sistema de diseño completo (variables, modo oscuro, componentes y animaciones).
+- **`app/static/fonts/`**: Inter y Noto Sans JP (solo kana y letras latinas), con su licencia OFL.
 - **`app/static/js/`**
     - **`home.js`**: Lógica de la sesión de práctica, estadísticas, historial en tiempo real, filtros por categoría, import/export CSV y TTS con fallback a la voz del navegador.
     - **`kana.js`**: Práctica de kana sueltos (lee los kana de la tabla de ayuda de `base.html`).

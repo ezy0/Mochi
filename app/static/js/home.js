@@ -146,7 +146,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // --- TTS (server first, browser fallback) --------------------------
-    const audioCache = new Map(); // url -> HTMLAudioElement (successful loads)
+    const AUDIO_TIMEOUT_MS = 6000;
+    const audioCache = new Map(); // url -> promise of an HTMLAudioElement
     const browserTtsSupported = typeof speechSynthesis !== "undefined";
 
     function stopBrowserTts() {
@@ -179,54 +180,50 @@ document.addEventListener("DOMContentLoaded", () => {
         return true;
     }
 
+    async function fetchAudio(url) {
+        const res = await fetch(url, { signal: AbortSignal.timeout(AUDIO_TIMEOUT_MS) });
+        if (!res.ok) throw new Error("Audio no disponible");
+        return new Audio(URL.createObjectURL(await res.blob()));
+    }
+
+    // Download the audio once. Calling it before it is needed makes it play at once.
+    function loadAudio(url) {
+        if (!audioCache.has(url)) {
+            const audio = fetchAudio(url);
+            audio.catch(() => {}); // playTts handles it, if it is ever played
+            audioCache.set(url, audio);
+            if (audioCache.size > 32) {
+                // Evict the oldest entry to bound memory
+                audioCache.delete(audioCache.keys().next().value);
+            }
+        }
+        return audioCache.get(url);
+    }
+
     async function playTts(url, text) {
         stopBrowserTts();
-
-        // 1) Previously downloaded audio
-        if (url && audioCache.has(url)) {
-            const audio = audioCache.get(url);
-            try {
-                audio.currentTime = 0;
-                await audio.play();
-                return;
-            } catch {
-                // fall through
-            }
+        try {
+            const audio = await loadAudio(url);
+            audio.currentTime = 0;
+            await audio.play();
+        } catch {
+            // Offline, quota, etc.: use the browser's voice now, and try to
+            // download it again the next time
+            audioCache.delete(url);
+            if (!playBrowserTts(text, null)) showToast("Audio no disponible", "error");
         }
+    }
 
-        // 2) Fetch from server (gTTS); run outside audio() so we can detect failures
-        if (url) {
-            try {
-                const res = await fetch(url);
-                if (res.ok && (res.headers.get("content-type") || "").includes("audio")) {
-                    const blob = await res.blob();
-                    const audio = new Audio(URL.createObjectURL(blob));
-                    audioCache.set(url, audio);
-                    if (audioCache.size > 32) {
-                        // Evict the oldest entry to bound memory
-                        const oldest = audioCache.keys().next().value;
-                        audioCache.delete(oldest);
-                    }
-                    await audio.play();
-                    return;
-                }
-            } catch {
-                // offline / network error → browser fallback below
-            }
-        }
-
-        // 3) Browser fallback
-        if (playBrowserTts(text, null)) return;
-        showToast("Audio no disponible", "error");
+    function ttsUrl(word) {
+        return `/api/words/${word.id}/tts`;
     }
 
     if (ttsBtn) {
         ttsBtn.addEventListener("click", () => {
             ttsBtn.blur();
             if (!currentWord) return;
-            const url = `/api/words/${currentWord.id}/tts`;
             const text = katakanaToHiragana(currentWord.hiragana); // TTS reads hiragana best
-            playTts(url, text);
+            playTts(ttsUrl(currentWord), text);
         });
     }
 
@@ -441,6 +438,7 @@ document.addEventListener("DOMContentLoaded", () => {
             practiceLeft.textContent = `Repasos para hoy: ${next.due} · Nuevas: ${next.new}`;
 
             const mode = getMode();
+            if (mode === "jp-es") loadAudio(ttsUrl(currentWord)); // ready for the speaker button
             questionHiragana.textContent = mode === "jp-es"
                 ? toPracticeKana(currentWord.hiragana)
                 : currentWord.translation;
@@ -585,9 +583,8 @@ document.addEventListener("DOMContentLoaded", () => {
             ttsButton.hidden = getMode() !== "jp-es";
             ttsButton.addEventListener("click", () => {
                 ttsButton.blur();
-                const url = `/api/words/${word.id}/tts`;
                 const text = katakanaToHiragana(word.hiragana);
-                playTts(url, text);
+                playTts(ttsUrl(word), text);
             });
         }
 
